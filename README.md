@@ -1,6 +1,6 @@
 Financial Analysis Studio
 
-أداة تحليل مالي تفاعلية تعمل بالكامل داخل المتصفح.
+أداة تحليل مالي تفاعلية
 
 الميزات
 Dashboard: مؤشرات أداء حية (Revenue, Net Profit, ROI, NPV, IRR...) مع رسوم بيانية (Bar, Bridge, Cash Flow, Composition).
