@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Financial Analysis Studio</title>
+
+<!-- Tailwind CSS (JIT, runs in-browser) -->
+<script src="https://cdn.tailwindcss.com"></script>
+
+<!-- React 18 -->
+<script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+
+<!-- Recharts dependency -->
+<script crossorigin src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+<script crossorigin src="https://unpkg.com/recharts@2.15.0/umd/Recharts.js"></script>
+
+<!-- SheetJS (Excel export) -->
+<script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+<!-- Babel standalone (in-browser JSX transform) -->
+<script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
+
+<style>
+  html, body { background:#020617; margin:0; padding:0; min-height:100vh; }
+  #root { min-height:100vh; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/plain" id="app-source">
+/* global React, ReactDOM, Recharts, XLSX */
+const { useState, useMemo, useRef, useCallback } = React;
+const {
+  ResponsiveContainer, LineChart, Line, BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis,
+  CartesianGrid, Tooltip, Legend,
+} = Recharts;
+
+/* ======================================================================
+   INLINE ICON SET (Lucide icon paths, reproduced locally so this page
+   works as a single self-contained HTML file with no icon-library import)
+   ====================================================================== */
+const createIcon = (paths) => React.forwardRef(({ className = '', size = 24, color = 'currentColor', strokeWidth = 2, ...rest }, ref) =>
+  React.createElement('svg', {
+    ref,
+    xmlns: 'http://www.w3.org/2000/svg',
+    width: size, height: size, viewBox: '0 0 24 24',
+    fill: 'none', stroke: color, strokeWidth, strokeLinecap: 'round', strokeLinejoin: 'round',
+    className, 'aria-hidden': 'true', ...rest,
+  }, paths.map(([tag, attrs], i) => React.createElement(tag, { ...attrs, key: i })))
+);
+
+const LayoutDashboard = createIcon([
+  ['rect', { width: '7', height: '9', x: '3', y: '3', rx: '1' }],
+  ['rect', { width: '7', height: '5', x: '14', y: '3', rx: '1' }],
+  ['rect', { width: '7', height: '9', x: '14', y: '12', rx: '1' }],
+  ['rect', { width: '7', height: '5', x: '3', y: '16', rx: '1' }],
+]);
+const FileSpreadsheet = createIcon([
+  ['path', { d: 'M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z' }],
+  ['path', { d: 'M14 2v5a1 1 0 0 0 1 1h5' }],
+  ['path', { d: 'M8 13h2' }],
+  ['path', { d: 'M14 13h2' }],
+  ['path', { d: 'M8 17h2' }],
+  ['path', { d: 'M14 17h2' }],
+]);
+const SlidersHorizontal = createIcon([
+  ['path', { d: 'M10 5H3' }],
+  ['path', { d: 'M12 19H3' }],
+  ['path', { d: 'M14 3v4' }],
+  ['path', { d: 'M16 17v4' }],
+  ['path', { d: 'M21 12h-9' }],
+  ['path', { d: 'M21 19h-5' }],
+  ['path', { d: 'M21 5h-7' }],
+  ['path', { d: 'M8 10v4' }],
+  ['path', { d: 'M8 12H3' }],
+]);
+const GitCompare = createIcon([
+  ['circle', { cx: '18', cy: '18', r: '3' }],
+  ['circle', { cx: '6', cy: '6', r: '3' }],
+  ['path', { d: 'M13 6h3a2 2 0 0 1 2 2v7' }],
+  ['path', { d: 'M11 18H8a2 2 0 0 1-2-2V9' }],
+]);
+const Target = createIcon([
+  ['circle', { cx: '12', cy: '12', r: '10' }],
+  ['circle', { cx: '12', cy: '12', r: '6' }],
+  ['circle', { cx: '12', cy: '12', r: '2' }],
+]);
+const Download = createIcon([
+  ['path', { d: 'M12 15V3' }],
+  ['path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }],
+  ['path', { d: 'm7 10 5 5 5-5' }],
+]);
+const Plus = createIcon([
+  ['path', { d: 'M5 12h14' }],
+  ['path', { d: 'M12 5v14' }],
+]);
+const Trash2 = createIcon([
+  ['path', { d: 'M10 11v6' }],
+  ['path', { d: 'M14 11v6' }],
+  ['path', { d: 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6' }],
+  ['path', { d: 'M3 6h18' }],
+  ['path', { d: 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' }],
+]);
+const Copy = createIcon([
+  ['rect', { width: '14', height: '14', x: '8', y: '8', rx: '2', ry: '2' }],
+  ['path', { d: 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' }],
+]);
+const AlertTriangle = createIcon([
+  ['path', { d: 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3' }],
+  ['path', { d: 'M12 9v4' }],
+  ['path', { d: 'M12 17h.01' }],
+]);
+const CheckCircle2 = createIcon([
+  ['circle', { cx: '12', cy: '12', r: '10' }],
+  ['path', { d: 'm16 9-5.5 5.5L8 12' }],
+]);
+const X = createIcon([
+  ['path', { d: 'M18 6 6 18' }],
+  ['path', { d: 'm6 6 12 12' }],
+]);
+const TrendingUp = createIcon([
+  ['path', { d: 'M16 7h6v6' }],
+  ['path', { d: 'm22 7-8.5 8.5-5-5L2 17' }],
+]);
+const TrendingDown = createIcon([
+  ['path', { d: 'M16 17h6v-6' }],
+  ['path', { d: 'm22 17-8.5-8.5-5 5L2 7' }],
+]);
+const Minus = createIcon([
+  ['path', { d: 'M5 12h14' }],
+]);
+const ChevronRight = createIcon([
+  ['path', { d: 'm9 18 6-6-6-6' }],
+]);
+const RefreshCw = createIcon([
+  ['path', { d: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8' }],
+  ['path', { d: 'M21 3v5h-5' }],
+  ['path', { d: 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16' }],
+  ['path', { d: 'M8 16H3v5' }],
+]);
+const Info = createIcon([
+  ['circle', { cx: '12', cy: '12', r: '10' }],
+  ['path', { d: 'M12 16v-4' }],
+  ['path', { d: 'M12 8h.01' }],
+]);
+const Pencil = createIcon([
+  ['path', { d: 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z' }],
+  ['path', { d: 'm15 5 4 4' }],
+]);
+const ArrowRight = createIcon([
+  ['path', { d: 'M5 12h14' }],
+  ['path', { d: 'm12 5 7 7-7 7' }],
+]);
+const Sigma = createIcon([
+  ['path', { d: 'M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2' }],
+]);
+
+
+/* ======================================================================
+   FONT / GLOBAL STYLE INJECTION
+   ====================================================================== */
+const GlobalStyle = () => (
+  <style>{`
+    @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+    .fas-serif { font-family: 'Fraunces', Georgia, serif; }
+    .fas-sans { font-family: 'Inter', system-ui, sans-serif; }
+    .fas-mono { font-family: 'JetBrains Mono', 'Courier New', monospace; }
+    .fas-scroll::-webkit-scrollbar { height: 8px; width: 8px; }
+    .fas-scroll::-webkit-scrollbar-thumb { background: rgba(217,180,110,0.35); border-radius: 4px; }
+    .fas-scroll::-webkit-scrollbar-track { background: transparent; }
+    .fas-ledger-total { border-bottom: 3px double currentColor; padding-bottom: 2px; }
+    input[type=number]::-webkit-inner-spin-button { opacity: 1; }
+  `}</style>
+);
+
+/* ======================================================================
+   FINANCIAL CALCULATION ENGINE
+   ====================================================================== */
+const ASSUMPTION_DEFS = [
+  { key: 'price', label: 'Selling Price', unit: 'USD', min: 0, step: 1 },
+  { key: 'units', label: 'Units Sold', unit: 'Units', min: 0, step: 100 },
+  { key: 'varCost', label: 'Variable Cost / Unit', unit: 'USD', min: 0, step: 1 },
+  { key: 'fixedCost', label: 'Fixed Cost', unit: 'USD', min: 0, step: 1000 },
+  { key: 'taxRate', label: 'Tax Rate', unit: '%', min: 0, max: 100, step: 1 },
+  { key: 'discountRate', label: 'Discount Rate', unit: '%', min: 0, max: 100, step: 1 },
+  { key: 'periods', label: 'Periods', unit: 'yrs', min: 1, step: 1 },
+  { key: 'initialInvestment', label: 'Initial Investment', unit: 'USD', min: 0, step: 1000 },
+];
+
+const DEFAULT_ASSUMPTIONS = {
+  price: 50, units: 10000, varCost: 20, fixedCost: 100000,
+  taxRate: 25, discountRate: 10, periods: 5, initialInvestment: 150000,
+};
+
+const VARIABLE_DEFS = ASSUMPTION_DEFS.filter(d => !['periods', 'initialInvestment'].includes(d.key));
+
+const OUTPUT_DEFS = [
+  { key: 'revenue', label: 'Revenue', unit: 'USD', direction: 'higher-good' },
+  { key: 'variableCostTotal', label: 'Variable Cost', unit: 'USD', direction: 'higher-bad' },
+  { key: 'fixedCost', label: 'Fixed Cost', unit: 'USD', direction: 'higher-bad' },
+  { key: 'totalCost', label: 'Total Cost', unit: 'USD', direction: 'higher-bad' },
+  { key: 'grossProfit', label: 'Gross Profit', unit: 'USD', direction: 'higher-good' },
+  { key: 'operatingProfit', label: 'Operating Profit', unit: 'USD', direction: 'higher-good' },
+  { key: 'netProfit', label: 'Net Profit', unit: 'USD', direction: 'higher-good' },
+  { key: 'margin', label: 'Profit Margin', unit: '%', direction: 'higher-good' },
+  { key: 'roi', label: 'ROI', unit: '%', direction: 'higher-good' },
+  { key: 'contributionMargin', label: 'Contribution Margin / Unit', unit: 'USD', direction: 'higher-good' },
+  { key: 'breakEvenUnits', label: 'Break-Even Units', unit: 'Units', direction: 'higher-bad' },
+  { key: 'breakEvenRevenue', label: 'Break-Even Revenue', unit: 'USD', direction: 'higher-bad' },
+  { key: 'npv', label: 'NPV', unit: 'USD', direction: 'higher-good' },
+  { key: 'irr', label: 'IRR', unit: '%', direction: 'higher-good' },
+];
+
+function npvAtRate(rate, investment, annualCF, periods) {
+  let v = -investment;
+  for (let t = 1; t <= periods; t++) v += annualCF / Math.pow(1 + rate, t);
+  return v;
+}
+
+function computeIRR(investment, annualCF, periods) {
+  if (investment <= 0 || annualCF <= 0) return null;
+  let lo = -0.99, hi = 10;
+  let flo = npvAtRate(lo, investment, annualCF, periods);
+  let fhi = npvAtRate(hi, investment, annualCF, periods);
+  if (flo * fhi > 0) return null;
+  let mid = lo;
+  for (let i = 0; i < 100; i++) {
+    mid = (lo + hi) / 2;
+    const fmid = npvAtRate(mid, investment, annualCF, periods);
+    if (Math.abs(fmid) < 1e-6) break;
+    if (flo * fmid < 0) { hi = mid; fhi = fmid; } else { lo = mid; flo = fmid; }
+  }
+  return mid * 100;
+}
+
+function computeOutputs(a) {
+  const price = Number(a.price) || 0;
+  const units = Number(a.units) || 0;
+  const varCost = Number(a.varCost) || 0;
+  const fixedCost = Number(a.fixedCost) || 0;
+  const taxRate = Number(a.taxRate) || 0;
+  const discountRate = Number(a.discountRate) || 0;
+  const periods = Math.max(1, Number(a.periods) || 1);
+  const initialInvestment = Number(a.initialInvestment) || 0;
+
+  const revenue = price * units;
+  const variableCostTotal = varCost * units;
+  const contributionMargin = price - varCost;
+  const grossProfit = revenue - variableCostTotal;
+  const operatingProfit = grossProfit - fixedCost;
+  const netProfit = operatingProfit * (1 - taxRate / 100);
+  const totalCost = variableCostTotal + fixedCost;
+  const margin = revenue !== 0 ? (netProfit / revenue) * 100 : 0;
+  const roi = totalCost !== 0 ? (netProfit / totalCost) * 100 : 0;
+  const breakEvenUnits = contributionMargin !== 0 ? fixedCost / contributionMargin : Infinity;
+  const breakEvenRevenue = Number.isFinite(breakEvenUnits) ? breakEvenUnits * price : Infinity;
+
+  let npv = -initialInvestment;
+  for (let t = 1; t <= periods; t++) npv += netProfit / Math.pow(1 + discountRate / 100, t);
+  const irr = computeIRR(initialInvestment, netProfit, periods);
+
+  return {
+    revenue, variableCostTotal, fixedCost, grossProfit, operatingProfit, netProfit,
+    totalCost, margin, roi, contributionMargin, breakEvenUnits, breakEvenRevenue, npv, irr,
+  };
+}
+
+function classifyVariance(variance, direction) {
+  if (Math.abs(variance) < 1e-9) return 'Neutral';
+  if (direction === 'higher-good') return variance > 0 ? 'Favorable' : 'Unfavorable';
+  return variance > 0 ? 'Unfavorable' : 'Favorable';
+}
+
+function range({ min, max, step }) {
+  min = Number(min); max = Number(max); step = Number(step);
+  if (!isFinite(min) || !isFinite(max) || !isFinite(step) || step <= 0 || min > max) return [];
+  let pts = Math.floor((max - min) / step) + 1;
+  if (pts > 400) step = (max - min) / 400;
+  const out = [];
+  for (let v = min; v <= max + step / 1e6; v += step) out.push(Number(v.toFixed(6)));
+  return out;
+}
+
+/* ======================================================================
+   FORMATTERS
+   ====================================================================== */
+const fmt = (v, decimals = 0) => {
+  if (v === undefined || v === null || Number.isNaN(v)) return '—';
+  if (v === Infinity) return '∞';
+  if (v === -Infinity) return '-∞';
+  return v.toLocaleString('en-US', { maximumFractionDigits: decimals, minimumFractionDigits: decimals });
+};
+const fmtCurrency = (v, d = 0) => (v === null || v === undefined || Number.isNaN(v)) ? '—' : (v < 0 ? '-$' + fmt(Math.abs(v), d) : '$' + fmt(v, d));
+const fmtPercent = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? '—' : fmt(v, d) + '%';
+const fmtUnit = (v, unit) => {
+  if (unit === 'USD') return fmtCurrency(v);
+  if (unit === '%') return fmtPercent(v);
+  return fmt(v, 0);
+};
+const outputLabel = (key) => OUTPUT_DEFS.find(o => o.key === key)?.label || key;
+const outputUnit = (key) => OUTPUT_DEFS.find(o => o.key === key)?.unit || '';
+const varLabel = (key) => VARIABLE_DEFS.find(o => o.key === key)?.label || key;
+
+let idSeq = 1;
+const nextId = (p = 'id') => `${p}_${Date.now().toString(36)}_${(idSeq++)}`;
+
+/* ======================================================================
+   SMALL UI PRIMITIVES
+   ====================================================================== */
+const Panel = ({ children, className = '' }) => (
+  <div className={`bg-slate-900 border border-slate-800 rounded-lg ${className}`}>{children}</div>
+);
+
+const PanelHeader = ({ title, subtitle, icon: Icon, right }) => (
+  <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-slate-800">
+    <div className="flex items-start gap-3">
+      {Icon && <Icon className="w-5 h-5 text-amber-400 mt-0.5 shrink-0" />}
+      <div>
+        <h3 className="fas-serif text-lg text-slate-100 font-semibold">{title}</h3>
+        {subtitle && <p className="fas-sans text-sm text-slate-400 mt-0.5">{subtitle}</p>}
+      </div>
+    </div>
+    {right}
+  </div>
+);
+
+const NumField = ({ label, unit, value, onChange, min, max, step = 1 }) => (
+  <label className="block">
+    <span className="fas-sans text-xs uppercase tracking-wide text-slate-400 flex items-center justify-between">
+      {label} {unit && <span className="text-slate-600">{unit}</span>}
+    </span>
+    <input
+      type="number"
+      className="fas-mono mt-1 w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-slate-100 text-sm focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+      value={Number.isFinite(value) ? value : ''}
+      min={min}
+      max={max}
+      step={step}
+      onChange={(e) => onChange(e.target.value === '' ? 0 : parseFloat(e.target.value))}
+    />
+  </label>
+);
+
+const Select = ({ label, value, onChange, options }) => (
+  <label className="block">
+    {label && <span className="fas-sans text-xs uppercase tracking-wide text-slate-400">{label}</span>}
+    <select
+      className="fas-sans mt-1 w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-slate-100 text-sm focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>{o.label}</option>
+      ))}
+    </select>
+  </label>
+);
+
+const Btn = ({ children, onClick, variant = 'primary', icon: Icon, className = '', type = 'button', disabled }) => {
+  const variants = {
+    primary: 'bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:bg-slate-700 disabled:text-slate-500',
+    ghost: 'bg-transparent hover:bg-slate-800 text-slate-300 border border-slate-700',
+    danger: 'bg-transparent hover:bg-rose-950 text-rose-400 border border-rose-900',
+  };
+  return (
+    <button
+      type={type}
+      disabled={disabled}
+      onClick={onClick}
+      className={`fas-sans inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-sm font-medium transition-colors disabled:cursor-not-allowed ${variants[variant]} ${className}`}
+    >
+      {Icon && <Icon className="w-4 h-4" />}
+      {children}
+    </button>
+  );
+};
+
+const StatusPill = ({ status }) => {
+  const map = {
+    Favorable: 'bg-emerald-950 text-emerald-400 border-emerald-800',
+    Unfavorable: 'bg-rose-950 text-rose-400 border-rose-800',
+    Neutral: 'bg-slate-800 text-slate-400 border-slate-700',
+  };
+  const Icon = status === 'Favorable' ? TrendingUp : status === 'Unfavorable' ? TrendingDown : Minus;
+  return (
+    <span className={`fas-sans inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium border ${map[status]}`}>
+      <Icon className="w-3 h-3" /> {status}
+    </span>
+  );
+};
+
+const KpiCard = ({ label, value, sub, tone = 'default', total = false }) => {
+  const toneMap = { default: 'text-slate-100', good: 'text-emerald-400', bad: 'text-rose-400', accent: 'text-amber-400' };
+  return (
+    <Panel className="p-4">
+      <p className="fas-sans text-xs uppercase tracking-wide text-slate-500">{label}</p>
+      <p className={`fas-serif text-2xl font-semibold mt-1 ${toneMap[tone]} ${total ? 'fas-ledger-total inline-block' : ''}`}>{value}</p>
+      {sub && <p className="fas-sans text-xs text-slate-500 mt-1">{sub}</p>}
+    </Panel>
+  );
+};
+
+const Toast = ({ toast, onClose }) => {
+  if (!toast) return null;
+  const isErr = toast.type === 'error';
+  return (
+    <div className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-lg border shadow-xl flex items-start gap-2 ${isErr ? 'bg-rose-950 border-rose-800 text-rose-200' : 'bg-emerald-950 border-emerald-800 text-emerald-200'}`}>
+      {isErr ? <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> : <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />}
+      <p className="fas-sans text-sm">{toast.msg}</p>
+      <button onClick={onClose} className="ml-auto"><X className="w-3.5 h-3.5 opacity-60 hover:opacity-100" /></button>
+    </div>
+  );
+};
+
+const EmptyState = ({ icon: Icon, title, body }) => (
+  <div className="text-center py-14 px-6">
+    <Icon className="w-9 h-9 text-slate-700 mx-auto mb-3" />
+    <p className="fas-serif text-slate-300 text-base">{title}</p>
+    <p className="fas-sans text-slate-500 text-sm mt-1 max-w-md mx-auto">{body}</p>
+  </div>
+);
+
+/* ======================================================================
+   MAIN APP
+   ====================================================================== */
+const NAV = [
+  { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { key: 'assumptions', label: 'Assumptions', icon: Sigma },
+  { key: 'sensitivity', label: 'Sensitivity Analysis', icon: SlidersHorizontal },
+  { key: 'variance', label: 'Variance Analysis', icon: GitCompare },
+  { key: 'whatif', label: 'What-If Analysis', icon: RefreshCw },
+  { key: 'goalseek', label: 'Goal Seek', icon: Target },
+];
+
+function App() {
+  const [screen, setScreen] = useState('welcome');
+  const [activeTool, setActiveTool] = useState('dashboard');
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
+  const notify = useCallback((msg, type = 'success') => {
+    setToast({ msg, type });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 4200);
+  }, []);
+
+  // Core model
+  const [assumptions, setAssumptions] = useState({ ...DEFAULT_ASSUMPTIONS });
+  const setAssumption = (key, value) => setAssumptions((a) => ({ ...a, [key]: value }));
+  const outputs = useMemo(() => computeOutputs(assumptions), [assumptions]);
+
+  // Sensitivity
+  const [sensMode, setSensMode] = useState('one');
+  const [sensVar1, setSensVar1] = useState('price');
+  const [sensVar2, setSensVar2] = useState('units');
+  const [sensOutput, setSensOutput] = useState('netProfit');
+  const [sensRange1, setSensRange1] = useState({ min: 40, max: 60, step: 5 });
+  const [sensRange2, setSensRange2] = useState({ min: 8000, max: 12000, step: 1000 });
+  const [sensResults, setSensResults] = useState(null);
+  const [sensError, setSensError] = useState('');
+
+  const runSensitivity = () => {
+    setSensError('');
+    if (sensMode === 'one') {
+      const vals = range(sensRange1);
+      if (!vals.length) { setSensError('Enter a valid Min ≤ Max and a positive step for the input range.'); return; }
+      const base = computeOutputs(assumptions)[sensOutput];
+      const rows = vals.map((v) => {
+        const out = computeOutputs({ ...assumptions, [sensVar1]: v })[sensOutput];
+        return { value: v, output: out, absChange: out - base, pctChange: base !== 0 ? ((out - base) / Math.abs(base)) * 100 : null };
+      });
+      setSensResults({ type: 'one', rows, base, var1: sensVar1, output: sensOutput });
+    } else {
+      if (sensVar1 === sensVar2) { setSensError('Choose two different variables for a two-way analysis.'); return; }
+      const vals1 = range(sensRange1);
+      const vals2 = range(sensRange2);
+      if (!vals1.length || !vals2.length) { setSensError('Enter valid Min ≤ Max and a positive step for both variable ranges.'); return; }
+      if (vals1.length > 30 || vals2.length > 30) { setSensError('Range produces too many points (max 30 per axis). Increase the step size.'); return; }
+      const matrix = vals1.map((v1) => vals2.map((v2) => computeOutputs({ ...assumptions, [sensVar1]: v1, [sensVar2]: v2 })[sensOutput]));
+      setSensResults({ type: 'two', vals1, vals2, matrix, var1: sensVar1, var2: sensVar2, output: sensOutput });
+    }
+    notify('Sensitivity analysis complete.');
+  };
+
+  // Variance
+  const [budgetA, setBudgetA] = useState({ ...DEFAULT_ASSUMPTIONS });
+  const [actualA, setActualA] = useState({ ...DEFAULT_ASSUMPTIONS, price: 55, units: 11000, varCost: 21, fixedCost: 104000 });
+  const varianceRows = useMemo(() => {
+    const b = computeOutputs(budgetA), act = computeOutputs(actualA);
+    const keys = ['revenue', 'variableCostTotal', 'fixedCost', 'totalCost', 'grossProfit', 'operatingProfit', 'netProfit', 'margin', 'roi'];
+    return keys.map((k) => {
+      const def = OUTPUT_DEFS.find((o) => o.key === k);
+      const variance = act[k] - b[k];
+      const pct = b[k] !== 0 ? (variance / Math.abs(b[k])) * 100 : null;
+      return { key: k, label: def.label, unit: def.unit, budget: b[k], actual: act[k], variance, pct, status: classifyVariance(variance, def.direction) };
+    });
+  }, [budgetA, actualA]);
+
+  // What-if
+  const [scenarios, setScenarios] = useState(() => ([
+    { id: 'best', name: 'Best Case', values: { price: DEFAULT_ASSUMPTIONS.price * 1.1, units: DEFAULT_ASSUMPTIONS.units * 1.15, varCost: DEFAULT_ASSUMPTIONS.varCost * 0.95, fixedCost: DEFAULT_ASSUMPTIONS.fixedCost * 0.98, taxRate: DEFAULT_ASSUMPTIONS.taxRate, discountRate: DEFAULT_ASSUMPTIONS.discountRate } },
+    { id: 'worst', name: 'Worst Case', values: { price: DEFAULT_ASSUMPTIONS.price * 0.9, units: DEFAULT_ASSUMPTIONS.units * 0.85, varCost: DEFAULT_ASSUMPTIONS.varCost * 1.05, fixedCost: DEFAULT_ASSUMPTIONS.fixedCost * 1.05, taxRate: DEFAULT_ASSUMPTIONS.taxRate, discountRate: DEFAULT_ASSUMPTIONS.discountRate } },
+  ]));
+  const [selectedScenarioId, setSelectedScenarioId] = useState('best');
+  const [whatIfMetric, setWhatIfMetric] = useState('netProfit');
+
+  const scenarioTable = useMemo(() => {
+    const all = [{ id: 'base', name: 'Base Case', values: assumptions, locked: true }, ...scenarios];
+    return all.map((s) => ({ ...s, outputs: computeOutputs({ ...assumptions, ...s.values }) }));
+  }, [assumptions, scenarios]);
+
+  const addScenario = () => {
+    const s = { id: nextId('scn'), name: `Custom Scenario ${scenarios.length + 1}`, values: { ...assumptions } };
+    setScenarios((arr) => [...arr, s]);
+    setSelectedScenarioId(s.id);
+    notify('Scenario created.');
+  };
+  const duplicateScenario = (id) => {
+    const src = scenarios.find((s) => s.id === id);
+    if (!src) return;
+    const s = { id: nextId('scn'), name: `${src.name} Copy`, values: { ...src.values } };
+    setScenarios((arr) => [...arr, s]);
+    setSelectedScenarioId(s.id);
+    notify('Scenario duplicated.');
+  };
+  const deleteScenario = (id) => {
+    setScenarios((arr) => arr.filter((s) => s.id !== id));
+    if (selectedScenarioId === id) setSelectedScenarioId('best');
+    notify('Scenario deleted.');
+  };
+  const renameScenario = (id, name) => setScenarios((arr) => arr.map((s) => (s.id === id ? { ...s, name } : s)));
+  const editScenarioValue = (id, key, value) => setScenarios((arr) => arr.map((s) => (s.id === id ? { ...s, values: { ...s.values, [key]: value } } : s)));
+
+  // Goal seek
+  const [gsTarget, setGsTarget] = useState('netProfit');
+  const [gsTargetValue, setGsTargetValue] = useState(100000);
+  const [gsVariable, setGsVariable] = useState('price');
+  const [gsMin, setGsMin] = useState(0);
+  const [gsMax, setGsMax] = useState(200);
+  const [gsTolerance, setGsTolerance] = useState(1);
+  const [gsResult, setGsResult] = useState(null);
+
+  const solveGoalSeek = () => {
+    if (gsMin >= gsMax) { setGsResult({ success: false, message: 'Minimum must be less than maximum for the variable range.' }); return; }
+    const f = (x) => {
+      const out = computeOutputs({ ...assumptions, [gsVariable]: x });
+      return out[gsTarget];
+    };
+    const flo = f(gsMin) - gsTargetValue;
+    const fhi = f(gsMax) - gsTargetValue;
+    if (!isFinite(flo) || !isFinite(fhi)) {
+      setGsResult({ success: false, message: 'The model produced a non-finite result inside this range (a division by zero, e.g. price equal to variable cost). Narrow the range and try again.' });
+      return;
+    }
+    if (Math.abs(flo) <= gsTolerance) { setGsResult({ success: true, value: gsMin, iterations: 0, achieved: f(gsMin) }); return; }
+    if (Math.abs(fhi) <= gsTolerance) { setGsResult({ success: true, value: gsMax, iterations: 0, achieved: f(gsMax) }); return; }
+    if (flo * fhi > 0) {
+      setGsResult({
+        success: false,
+        message: `No solution found in [${gsMin}, ${gsMax}]. ${outputLabel(gsTarget)} does not cross ${fmtUnit(gsTargetValue, outputUnit(gsTarget))} across this range of ${varLabel(gsVariable)} — it stays on one side. Widen the range or choose a different variable.`,
+      });
+      return;
+    }
+    let lo = gsMin, hi = gsMax, flov = flo, mid = lo, iter = 0;
+    for (iter = 0; iter < 200; iter++) {
+      mid = (lo + hi) / 2;
+      const fmid = f(mid) - gsTargetValue;
+      if (Math.abs(fmid) <= gsTolerance || (hi - lo) < 1e-9) break;
+      if (flov * fmid < 0) { hi = mid; } else { lo = mid; flov = fmid; }
+    }
+    if (iter >= 199) {
+      setGsResult({ success: false, message: 'The search did not converge within 200 iterations. The relationship between this variable and the target may be discontinuous. Try a narrower range.' });
+      return;
+    }
+    setGsResult({ success: true, value: mid, iterations: iter + 1, achieved: f(mid) });
+    notify('Goal Seek converged on a solution.');
+  };
+
+  /* -------------------- EXPORT TO EXCEL -------------------- */
+  const exportExcel = () => {
+    try {
+      const wb = XLSX.utils.book_new();
+
+      // 1. Original Data
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['This model uses manually entered assumptions — see the Assumptions sheet.']]), 'Original Data');
+
+      // 2. Assumptions (with named rows so Calculations can reference them)
+      const assumpAoa = [['Assumption', 'Value', 'Unit', 'Type']];
+      ASSUMPTION_DEFS.forEach((d) => assumpAoa.push([d.label, assumptions[d.key], d.unit, 'Input']));
+      const wsAssump = XLSX.utils.aoa_to_sheet(assumpAoa);
+      XLSX.utils.book_append_sheet(wb, wsAssump, 'Assumptions');
+      // Assumption cell map: row 2 = price ... row 9 = initialInvestment (col B)
+      const A = { price: 'B2', units: 'B3', varCost: 'B4', fixedCost: 'B5', taxRate: 'B6', discountRate: 'B7', periods: 'B8', initialInvestment: 'B9' };
+
+      // 3. Calculations sheet with live formulas referencing Assumptions
+      const calcRows = [
+        ['Metric', 'Value', 'Formula'],
+        ['Revenue', outputs.revenue, `=Assumptions!${A.price}*Assumptions!${A.units}`],
+        ['Variable Cost (Total)', outputs.variableCostTotal, `=Assumptions!${A.varCost}*Assumptions!${A.units}`],
+        ['Fixed Cost', outputs.fixedCost, `=Assumptions!${A.fixedCost}`],
+        ['Gross Profit', outputs.grossProfit, `=B2-B3`],
+        ['Operating Profit', outputs.operatingProfit, `=B5-B4`],
+        ['Net Profit', outputs.netProfit, `=B6*(1-Assumptions!${A.taxRate}/100)`],
+        ['Total Cost', outputs.totalCost, `=B3+B4`],
+        ['Profit Margin (%)', outputs.margin, `=IF(B2=0,0,B7/B2*100)`],
+        ['ROI (%)', outputs.roi, `=IF(B8=0,0,B7/B8*100)`],
+        ['Contribution Margin / Unit', outputs.contributionMargin, `=Assumptions!${A.price}-Assumptions!${A.varCost}`],
+        ['Break-Even Units', Number.isFinite(outputs.breakEvenUnits) ? outputs.breakEvenUnits : '', `=IF(B11=0,"n/a",Assumptions!${A.fixedCost}/B11)`],
+        ['Break-Even Revenue', Number.isFinite(outputs.breakEvenRevenue) ? outputs.breakEvenRevenue : '', `=B12*Assumptions!${A.price}`],
+      ];
+      const wsCalc = XLSX.utils.aoa_to_sheet(calcRows.map((r) => [r[0], r[1]]));
+      calcRows.forEach((r, i) => {
+        if (i === 0) return;
+        const cellRef = 'B' + (i + 1);
+        if (!wsCalc[cellRef]) wsCalc[cellRef] = { t: 'n', v: typeof r[1] === 'number' ? r[1] : 0 };
+        wsCalc[cellRef].f = r[2].replace(/^=/, '');
+      });
+      XLSX.utils.book_append_sheet(wb, wsCalc, 'Calculations');
+
+      // 4. Sensitivity Analysis
+      let sensAoa = [['No sensitivity analysis has been run yet.']];
+      if (sensResults) {
+        if (sensResults.type === 'one') {
+          sensAoa = [[varLabel(sensResults.var1), outputLabel(sensResults.output), 'Absolute Change', '% Change']];
+          sensResults.rows.forEach((r) => sensAoa.push([r.value, r.output, r.absChange, r.pctChange]));
+        } else {
+          sensAoa = [[`${varLabel(sensResults.var1)} \\ ${varLabel(sensResults.var2)}`, ...sensResults.vals2]];
+          sensResults.matrix.forEach((row, i) => sensAoa.push([sensResults.vals1[i], ...row]));
+        }
+      }
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sensAoa), 'Sensitivity Analysis');
+
+      // 5. Variance Analysis
+      const varAoa = [['Metric', 'Budget', 'Actual', 'Variance', 'Variance %', 'Status']];
+      varianceRows.forEach((r) => varAoa.push([r.label, r.budget, r.actual, r.variance, r.pct, r.status]));
+      const wsVar = XLSX.utils.aoa_to_sheet(varAoa);
+      varianceRows.forEach((_, i) => {
+        const row = i + 2;
+        wsVar['D' + row] = { t: 'n', v: varianceRows[i].variance, f: `C${row}-B${row}` };
+        wsVar['E' + row] = { t: 'n', v: varianceRows[i].pct ?? 0, f: `IF(B${row}=0,0,D${row}/ABS(B${row})*100)` };
+      });
+      XLSX.utils.book_append_sheet(wb, wsVar, 'Variance Analysis');
+
+      // 6. What-If Scenarios
+      const wiAoa = [['Metric', ...scenarioTable.map((s) => s.name)]];
+      OUTPUT_DEFS.filter((o) => ['revenue', 'totalCost', 'netProfit', 'margin', 'roi'].includes(o.key)).forEach((o) => {
+        wiAoa.push([o.label, ...scenarioTable.map((s) => s.outputs[o.key])]);
+      });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(wiAoa), 'What-If Scenarios');
+
+      // 7. Goal Seek
+      let gsAoa = [['No Goal Seek has been run yet.']];
+      if (gsResult) {
+        gsAoa = [
+          ['Target Metric', outputLabel(gsTarget)],
+          ['Target Value', gsTargetValue],
+          ['Variable Changed', varLabel(gsVariable)],
+          ['Search Range', `${gsMin} to ${gsMax}`],
+          ['Result', gsResult.success ? 'Solution found' : 'No solution'],
+          ['Required Value', gsResult.success ? gsResult.value : 'n/a'],
+          ['Achieved Output', gsResult.success ? gsResult.achieved : 'n/a'],
+          ['Iterations', gsResult.success ? gsResult.iterations : 'n/a'],
+          ['Message', gsResult.message || ''],
+        ];
+      }
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(gsAoa), 'Goal Seek');
+
+      // 8. Summary Dashboard — KPI table laid out for one-click charting in Excel
+      const sumAoa = [
+        ['Financial Analysis Studio — Summary'],
+        ['Generated', new Date().toLocaleString()],
+        ['Source', 'Manually entered assumptions'],
+        [],
+        ['Tip', 'Select a table below (including headers) and use Excel\'s Insert > Chart to generate a chart from it.'],
+        [],
+        ['Revenue / Cost / Profit', 'Value (USD)'],
+        ['Revenue', outputs.revenue],
+        ['Total Cost', outputs.totalCost],
+        ['Net Profit', outputs.netProfit],
+        [],
+        ['Revenue Composition', 'Value (USD)'],
+        ['Variable Cost', outputs.variableCostTotal],
+        ['Fixed Cost', outputs.fixedCost],
+        ['Tax', Math.max(0, outputs.operatingProfit - outputs.netProfit)],
+        ['Net Profit', Math.max(0, outputs.netProfit)],
+        [],
+        ['KPI', 'Value'],
+        ['Profit Margin (%)', outputs.margin],
+        ['ROI (%)', outputs.roi],
+        ['Break-Even Units', Number.isFinite(outputs.breakEvenUnits) ? outputs.breakEvenUnits : 'n/a'],
+        ['NPV', outputs.npv],
+        ['IRR (%)', outputs.irr ?? 'n/a'],
+      ];
+      const wsSum = XLSX.utils.aoa_to_sheet(sumAoa);
+      wsSum['!cols'] = [{ wch: 26 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(wb, wsSum, 'Summary Dashboard');
+
+      XLSX.writeFile(wb, 'Financial_Analysis_Result.xlsx');
+      notify('Excel file exported — check your downloads for Financial_Analysis_Result.xlsx');
+    } catch (err) {
+      notify(`Export failed: ${err.message}`, 'error');
+    }
+  };
+
+  /* -------------------- RENDER -------------------- */
+  if (screen === 'welcome') {
+    return (
+      <div className="min-h-screen bg-slate-950 fas-sans flex items-center justify-center p-6">
+        <GlobalStyle />
+        <div className="max-w-2xl w-full text-center">
+          <div className="inline-flex items-center gap-2 text-amber-400 mb-4">
+            <Sigma className="w-5 h-5" />
+            <span className="text-xs tracking-[0.25em] uppercase">Financial Analysis Studio</span>
+          </div>
+          <h1 className="fas-serif text-4xl md:text-5xl text-slate-100 font-semibold leading-tight">
+            Analyze. Simulate. <span className="text-amber-400">Decide.</span>
+          </h1>
+          <p className="text-slate-400 mt-4 max-w-md mx-auto">
+            Turn your financial assumptions into actionable decisions — sensitivity testing, variance tracking, scenario planning, and goal seeking, backed by a real calculation engine and full Excel export.
+          </p>
+          <div className="flex items-center justify-center gap-3 mt-8">
+            <Btn icon={ArrowRight} onClick={() => { setScreen('app'); notify('Welcome — edit assumptions any time.'); }}>
+              Enter Studio
+            </Btn>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-950 fas-sans flex">
+      <GlobalStyle />
+      {/* Sidebar */}
+      <aside className="w-60 shrink-0 border-r border-slate-800 bg-slate-950 flex flex-col">
+        <div className="px-5 py-5 border-b border-slate-800">
+          <div className="flex items-center gap-2 text-amber-400">
+            <Sigma className="w-5 h-5" />
+            <span className="fas-serif text-sm font-semibold text-slate-100">Financial Analysis Studio</span>
+          </div>
+        </div>
+        <nav className="flex-1 py-3 fas-scroll overflow-y-auto">
+          {NAV.map((n) => (
+            <button
+              key={n.key}
+              onClick={() => setActiveTool(n.key)}
+              className={`w-full flex items-center gap-3 px-5 py-2.5 text-sm border-l-2 transition-colors ${activeTool === n.key ? 'border-amber-400 bg-slate-900 text-slate-100' : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/50'}`}
+            >
+              <n.icon className="w-4 h-4" /> {n.label}
+            </button>
+          ))}
+        </nav>
+        <div className="p-4 border-t border-slate-800">
+          <Btn icon={Download} className="w-full justify-center" onClick={exportExcel}>Export Excel</Btn>
+        </div>
+      </aside>
+
+      {/* Main */}
+      <main className="flex-1 min-w-0 overflow-y-auto fas-scroll">
+        <div className="max-w-6xl mx-auto p-6 md:p-8">
+          {activeTool === 'dashboard' && <Dashboard assumptions={assumptions} outputs={outputs} />}
+          {activeTool === 'assumptions' && <AssumptionsTool assumptions={assumptions} setAssumption={setAssumption} outputs={outputs} />}
+          {activeTool === 'sensitivity' && (
+            <SensitivityTool
+              sensMode={sensMode} setSensMode={setSensMode}
+              sensVar1={sensVar1} setSensVar1={setSensVar1}
+              sensVar2={sensVar2} setSensVar2={setSensVar2}
+              sensOutput={sensOutput} setSensOutput={setSensOutput}
+              sensRange1={sensRange1} setSensRange1={setSensRange1}
+              sensRange2={sensRange2} setSensRange2={setSensRange2}
+              run={runSensitivity} results={sensResults} error={sensError}
+            />
+          )}
+          {activeTool === 'variance' && <VarianceTool budgetA={budgetA} setBudgetA={setBudgetA} actualA={actualA} setActualA={setActualA} rows={varianceRows} />}
+          {activeTool === 'whatif' && (
+            <WhatIfTool
+              scenarioTable={scenarioTable} scenarios={scenarios}
+              selectedScenarioId={selectedScenarioId} setSelectedScenarioId={setSelectedScenarioId}
+              addScenario={addScenario} duplicateScenario={duplicateScenario} deleteScenario={deleteScenario}
+              renameScenario={renameScenario} editScenarioValue={editScenarioValue}
+              whatIfMetric={whatIfMetric} setWhatIfMetric={setWhatIfMetric}
+            />
+          )}
+          {activeTool === 'goalseek' && (
+            <GoalSeekTool
+              gsTarget={gsTarget} setGsTarget={setGsTarget}
+              gsTargetValue={gsTargetValue} setGsTargetValue={setGsTargetValue}
+              gsVariable={gsVariable} setGsVariable={setGsVariable}
+              gsMin={gsMin} setGsMin={setGsMin} gsMax={gsMax} setGsMax={setGsMax}
+              gsTolerance={gsTolerance} setGsTolerance={setGsTolerance}
+              solve={solveGoalSeek} result={gsResult} outputs={outputs} assumptions={assumptions}
+            />
+          )}
+        </div>
+      </main>
+      <Toast toast={toast} onClose={() => setToast(null)} />
+    </div>
+  );
+}
+
+/* ======================================================================
+   DASHBOARD
+   ====================================================================== */
+function Dashboard({ assumptions, outputs }) {
+  const barData = [
+    { name: 'Revenue', value: outputs.revenue },
+    { name: 'Total Cost', value: outputs.totalCost },
+    { name: 'Net Profit', value: outputs.netProfit },
+  ];
+  const cashflowData = Array.from({ length: Number(assumptions.periods) || 1 }, (_, i) => ({
+    period: `Yr ${i + 1}`, cashflow: outputs.netProfit,
+  }));
+  const bridge = [
+    { name: 'Revenue', value: outputs.revenue },
+    { name: '− Variable Cost', value: -outputs.variableCostTotal },
+    { name: '− Fixed Cost', value: -outputs.fixedCost },
+    { name: '− Tax', value: -(outputs.operatingProfit - outputs.netProfit) },
+    { name: 'Net Profit', value: outputs.netProfit },
+  ];
+  const taxAmount = Math.max(0, outputs.operatingProfit - outputs.netProfit);
+  const compositionData = [
+    { name: 'Variable Cost', value: outputs.variableCostTotal },
+    { name: 'Fixed Cost', value: outputs.fixedCost },
+    { name: 'Tax', value: taxAmount },
+    { name: 'Net Profit', value: Math.max(0, outputs.netProfit) },
+  ].filter((d) => d.value > 0);
+  const PIE_COLORS = ['#64748b', '#94a3b8', '#b45309', '#d9b46e'];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-amber-400 text-xs uppercase tracking-widest">Live Model</p>
+        <h1 className="fas-serif text-3xl text-slate-100 font-semibold mt-1">Dashboard</h1>
+        <p className="text-slate-400 text-sm mt-1">Live KPIs computed from your current assumptions.</p>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <KpiCard label="Revenue" value={fmtCurrency(outputs.revenue)} tone="default" />
+        <KpiCard label="Total Cost" value={fmtCurrency(outputs.totalCost)} tone="bad" />
+        <KpiCard label="Net Profit" value={fmtCurrency(outputs.netProfit)} tone="good" total />
+        <KpiCard label="Profit Margin" value={fmtPercent(outputs.margin)} tone="accent" />
+        <KpiCard label="ROI" value={fmtPercent(outputs.roi)} tone="accent" />
+        <KpiCard label="Break-Even Units" value={fmt(outputs.breakEvenUnits)} sub="units" />
+        <KpiCard label="NPV" value={fmtCurrency(outputs.npv)} sub={`${assumptions.periods}-yr, ${assumptions.discountRate}% discount`} />
+        <KpiCard label="IRR" value={outputs.irr === null ? 'n/a' : fmtPercent(outputs.irr)} sub={outputs.irr === null ? 'no sign change in cash flows' : undefined} />
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-6">
+        <Panel>
+          <PanelHeader title="Revenue, Cost & Profit" subtitle="Current model" icon={LayoutDashboard} />
+          <div className="p-4 h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={barData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="name" stroke="#64748b" fontSize={12} />
+                <YAxis stroke="#64748b" fontSize={12} tickFormatter={(v) => fmt(v)} />
+                <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', fontSize: 12 }} formatter={(v) => fmtCurrency(v)} />
+                <Bar dataKey="value" fill="#d9b46e" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
+        <Panel>
+          <PanelHeader title="Profit Bridge" subtitle="Revenue to net profit" icon={GitCompare} />
+          <div className="p-4 h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={bridge}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="name" stroke="#64748b" fontSize={10} interval={0} angle={-15} textAnchor="end" height={50} />
+                <YAxis stroke="#64748b" fontSize={12} tickFormatter={(v) => fmt(v)} />
+                <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', fontSize: 12 }} formatter={(v) => fmtCurrency(v)} />
+                <Bar dataKey="value" fill="#d9b46e" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
+        <Panel className="md:col-span-2">
+          <PanelHeader title="Projected Cash Flow" subtitle={`Net profit held constant across ${assumptions.periods} periods`} icon={TrendingUp} />
+          <div className="p-4 h-56">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={cashflowData}>
+                <defs>
+                  <linearGradient id="cf" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#d9b46e" stopOpacity={0.5} />
+                    <stop offset="95%" stopColor="#d9b46e" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="period" stroke="#64748b" fontSize={12} />
+                <YAxis stroke="#64748b" fontSize={12} tickFormatter={(v) => fmt(v)} />
+                <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', fontSize: 12 }} formatter={(v) => fmtCurrency(v)} />
+                <Area type="monotone" dataKey="cashflow" stroke="#d9b46e" fill="url(#cf)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
+        <Panel className="md:col-span-2">
+          <PanelHeader title="Revenue Composition" subtitle="Where revenue goes: costs, tax, and what's left" icon={LayoutDashboard} />
+          <div className="p-4 h-64 flex items-center">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie data={compositionData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={55} outerRadius={90} paddingAngle={2}>
+                  {compositionData.map((entry, i) => (
+                    <Cell key={entry.name} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', fontSize: 12 }} formatter={(v) => fmtCurrency(v)} />
+                <Legend wrapperStyle={{ fontSize: 12, color: '#94a3b8' }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+/* ======================================================================
+   ASSUMPTIONS TOOL
+   ====================================================================== */
+function AssumptionsTool({ assumptions, setAssumption, outputs }) {
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="fas-serif text-3xl text-slate-100 font-semibold">Assumptions</h1>
+        <p className="text-slate-400 text-sm mt-1">Every downstream calculation, chart, and analysis tool recalculates automatically when these change.</p>
+      </div>
+      <Panel>
+        <PanelHeader title="Model Inputs" icon={Sigma} />
+        <div className="p-5 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {ASSUMPTION_DEFS.map((d) => (
+            <NumField key={d.key} label={d.label} unit={d.unit} value={assumptions[d.key]} min={d.min} max={d.max} step={d.step}
+              onChange={(v) => setAssumption(d.key, v)} />
+          ))}
+        </div>
+      </Panel>
+      <Panel>
+        <PanelHeader title="Computed Outputs" subtitle="Recalculated live from the inputs above" icon={LayoutDashboard} />
+        <div className="p-5 grid sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-3">
+          {OUTPUT_DEFS.map((o) => (
+            <div key={o.key} className="flex items-baseline justify-between border-b border-slate-800 pb-2">
+              <span className="text-slate-400 text-sm">{o.label}</span>
+              <span className="fas-mono text-slate-100 text-sm">{o.key === 'irr' && outputs.irr === null ? 'n/a' : fmtUnit(outputs[o.key], o.unit)}</span>
+            </div>
+          ))}
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+/* ======================================================================
+   SENSITIVITY TOOL
+   ====================================================================== */
+function heatColor(v, min, max) {
+  if (max === min) return 'rgba(217,180,110,0.25)';
+  const t = (v - min) / (max - min); // 0..1
+  // rose (low) -> slate -> emerald (high)
+  const r1 = [248, 113, 113], r2 = [217, 180, 110], r3 = [52, 211, 153];
+  let c;
+  if (t < 0.5) { const tt = t / 0.5; c = r1.map((c1, i) => Math.round(c1 + (r2[i] - c1) * tt)); }
+  else { const tt = (t - 0.5) / 0.5; c = r2.map((c1, i) => Math.round(c1 + (r3[i] - c1) * tt)); }
+  return `rgba(${c[0]},${c[1]},${c[2]},0.35)`;
+}
+
+function SensitivityTool(props) {
+  const { sensMode, setSensMode, sensVar1, setSensVar1, sensVar2, setSensVar2, sensOutput, setSensOutput, sensRange1, setSensRange1, sensRange2, setSensRange2, run, results, error } = props;
+  const varOpts = VARIABLE_DEFS.map((v) => ({ value: v.key, label: v.label }));
+  const outOpts = OUTPUT_DEFS.map((o) => ({ value: o.key, label: o.label }));
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="fas-serif text-3xl text-slate-100 font-semibold">Sensitivity Analysis</h1>
+        <p className="text-slate-400 text-sm mt-1">See how a change in one or two assumptions moves any output.</p>
+      </div>
+
+      <Panel>
+        <PanelHeader title="Configure" icon={SlidersHorizontal} right={
+          <div className="flex gap-2">
+            <button onClick={() => setSensMode('one')} className={`px-3 py-1.5 rounded-md text-xs font-medium border ${sensMode === 'one' ? 'bg-amber-500 text-slate-950 border-amber-500' : 'border-slate-700 text-slate-400'}`}>One-Way</button>
+            <button onClick={() => setSensMode('two')} className={`px-3 py-1.5 rounded-md text-xs font-medium border ${sensMode === 'two' ? 'bg-amber-500 text-slate-950 border-amber-500' : 'border-slate-700 text-slate-400'}`}>Two-Way</button>
+          </div>
+        } />
+        <div className="p-5 space-y-5">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <Select label="Output Metric" value={sensOutput} onChange={setSensOutput} options={outOpts} />
+            <Select label="Variable 1" value={sensVar1} onChange={setSensVar1} options={varOpts} />
+            {sensMode === 'two' && <Select label="Variable 2" value={sensVar2} onChange={setSensVar2} options={varOpts} />}
+          </div>
+          <div className="grid sm:grid-cols-3 gap-4">
+            <NumField label={`${varLabel(sensVar1)} Min`} value={sensRange1.min} onChange={(v) => setSensRange1((r) => ({ ...r, min: v }))} />
+            <NumField label={`${varLabel(sensVar1)} Max`} value={sensRange1.max} onChange={(v) => setSensRange1((r) => ({ ...r, max: v }))} />
+            <NumField label="Step" value={sensRange1.step} onChange={(v) => setSensRange1((r) => ({ ...r, step: v }))} />
+          </div>
+          {sensMode === 'two' && (
+            <div className="grid sm:grid-cols-3 gap-4">
+              <NumField label={`${varLabel(sensVar2)} Min`} value={sensRange2.min} onChange={(v) => setSensRange2((r) => ({ ...r, min: v }))} />
+              <NumField label={`${varLabel(sensVar2)} Max`} value={sensRange2.max} onChange={(v) => setSensRange2((r) => ({ ...r, max: v }))} />
+              <NumField label="Step" value={sensRange2.step} onChange={(v) => setSensRange2((r) => ({ ...r, step: v }))} />
+            </div>
+          )}
+          {error && <p className="text-rose-400 text-sm flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" /> {error}</p>}
+          <Btn icon={RefreshCw} onClick={run}>Run Analysis</Btn>
+        </div>
+      </Panel>
+
+      {results && results.type === 'one' && (
+        <>
+          <Panel>
+            <PanelHeader title="Sensitivity Table" subtitle={`${varLabel(results.var1)} vs. ${outputLabel(results.output)}`} icon={GitCompare} />
+            <div className="p-5 overflow-x-auto fas-scroll">
+              <table className="w-full text-sm fas-mono">
+                <thead><tr className="text-slate-500 text-left border-b border-slate-800"><th className="py-2 pr-4">{varLabel(results.var1)}</th><th className="py-2 pr-4">{outputLabel(results.output)}</th><th className="py-2 pr-4">Abs. Change</th><th className="py-2">% Change</th></tr></thead>
+                <tbody>
+                  {results.rows.map((r, i) => (
+                    <tr key={i} className="border-b border-slate-900">
+                      <td className="py-2 pr-4 text-slate-300">{fmt(r.value, 2)}</td>
+                      <td className="py-2 pr-4 text-slate-100">{fmtUnit(r.output, outputUnit(results.output))}</td>
+                      <td className={`py-2 pr-4 ${r.absChange >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{r.absChange >= 0 ? '+' : ''}{fmt(r.absChange, 1)}</td>
+                      <td className={`py-2 ${r.pctChange >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{r.pctChange === null ? '—' : `${r.pctChange >= 0 ? '+' : ''}${fmt(r.pctChange, 1)}%`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+          <Panel>
+            <PanelHeader title="Chart" icon={TrendingUp} />
+            <div className="p-4 h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={results.rows}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis dataKey="value" stroke="#64748b" fontSize={12} />
+                  <YAxis stroke="#64748b" fontSize={12} tickFormatter={(v) => fmt(v)} />
+                  <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', fontSize: 12 }} formatter={(v) => fmtUnit(v, outputUnit(results.output))} />
+                  <Line type="monotone" dataKey="output" stroke="#d9b46e" strokeWidth={2} dot={{ r: 3 }} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </Panel>
+        </>
+      )}
+
+      {results && results.type === 'two' && (
+        <Panel>
+          <PanelHeader title="Two-Way Sensitivity Matrix" subtitle={`${varLabel(results.var1)} (rows) × ${varLabel(results.var2)} (cols) → ${outputLabel(results.output)}`} icon={GitCompare} />
+          <div className="p-5 overflow-x-auto fas-scroll">
+            {(() => {
+              const flat = results.matrix.flat();
+              const min = Math.min(...flat), max = Math.max(...flat);
+              return (
+                <table className="text-xs fas-mono border-collapse">
+                  <thead>
+                    <tr>
+                      <th className="p-2 text-slate-500 border border-slate-800">{varLabel(results.var1)} \ {varLabel(results.var2)}</th>
+                      {results.vals2.map((v2, j) => <th key={j} className="p-2 text-slate-400 border border-slate-800">{fmt(v2, 1)}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {results.matrix.map((row, i) => (
+                      <tr key={i}>
+                        <td className="p-2 text-slate-400 border border-slate-800 font-medium">{fmt(results.vals1[i], 1)}</td>
+                        {row.map((v, j) => (
+                          <td key={j} className="p-2 border border-slate-800 text-slate-100 text-center" style={{ background: heatColor(v, min, max) }}>{fmt(v, 0)}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              );
+            })()}
+          </div>
+        </Panel>
+      )}
+
+      {!results && (
+        <Panel><EmptyState icon={SlidersHorizontal} title="No analysis run yet" body="Configure a variable, range, and output above, then click Run Analysis." /></Panel>
+      )}
+    </div>
+  );
+}
+
+/* ======================================================================
+   VARIANCE TOOL
+   ====================================================================== */
+function VarianceTool({ budgetA, setBudgetA, actualA, setActualA, rows }) {
+  const favCount = rows.filter((r) => r.status === 'Favorable').length;
+  const unfavCount = rows.filter((r) => r.status === 'Unfavorable').length;
+  const chartData = rows.filter((r) => r.unit === 'USD').map((r) => ({ name: r.label, Budget: r.budget, Actual: r.actual }));
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="fas-serif text-3xl text-slate-100 font-semibold">Variance Analysis</h1>
+        <p className="text-slate-400 text-sm mt-1">Compare a reference model (budget, forecast, standard, or prior period) against actuals.</p>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-6">
+        <Panel>
+          <PanelHeader title="Reference (Budget / Expected)" icon={FileSpreadsheet} />
+          <div className="p-5 grid grid-cols-2 gap-4">
+            {ASSUMPTION_DEFS.filter((d) => !['periods', 'initialInvestment'].includes(d.key)).map((d) => (
+              <NumField key={d.key} label={d.label} unit={d.unit} value={budgetA[d.key]} onChange={(v) => setBudgetA((a) => ({ ...a, [d.key]: v }))} />
+            ))}
+          </div>
+        </Panel>
+        <Panel>
+          <PanelHeader title="Actual" icon={CheckCircle2} />
+          <div className="p-5 grid grid-cols-2 gap-4">
+            {ASSUMPTION_DEFS.filter((d) => !['periods', 'initialInvestment'].includes(d.key)).map((d) => (
+              <NumField key={d.key} label={d.label} unit={d.unit} value={actualA[d.key]} onChange={(v) => setActualA((a) => ({ ...a, [d.key]: v }))} />
+            ))}
+          </div>
+        </Panel>
+      </div>
+
+      <div className="grid grid-cols-3 gap-4">
+        <KpiCard label="Metrics Tracked" value={rows.length} />
+        <KpiCard label="Favorable" value={favCount} tone="good" />
+        <KpiCard label="Unfavorable" value={unfavCount} tone="bad" />
+      </div>
+
+      <Panel>
+        <PanelHeader title="Variance Table" icon={GitCompare} />
+        <div className="p-5 overflow-x-auto fas-scroll">
+          <table className="w-full text-sm">
+            <thead><tr className="text-slate-500 text-left border-b border-slate-800 fas-sans text-xs uppercase"><th className="py-2 pr-4">Metric</th><th className="py-2 pr-4">Budget</th><th className="py-2 pr-4">Actual</th><th className="py-2 pr-4">Variance</th><th className="py-2 pr-4">Variance %</th><th className="py-2">Status</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.key} className="border-b border-slate-900 fas-mono">
+                  <td className="py-2 pr-4 text-slate-300 fas-sans">{r.label}</td>
+                  <td className="py-2 pr-4 text-slate-400">{fmtUnit(r.budget, r.unit)}</td>
+                  <td className="py-2 pr-4 text-slate-100">{fmtUnit(r.actual, r.unit)}</td>
+                  <td className={`py-2 pr-4 ${r.variance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{r.variance >= 0 ? '+' : ''}{fmtUnit(r.variance, r.unit)}</td>
+                  <td className={`py-2 pr-4 ${r.variance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{r.pct === null ? '—' : `${r.pct >= 0 ? '+' : ''}${fmt(r.pct, 1)}%`}</td>
+                  <td className="py-2"><StatusPill status={r.status} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelHeader title="Budget vs. Actual" icon={GitCompare} />
+        <div className="p-4 h-64">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <XAxis dataKey="name" stroke="#64748b" fontSize={10} interval={0} angle={-15} textAnchor="end" height={50} />
+              <YAxis stroke="#64748b" fontSize={12} tickFormatter={(v) => fmt(v)} />
+              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', fontSize: 12 }} formatter={(v) => fmtCurrency(v)} />
+              <Legend />
+              <Bar dataKey="Budget" fill="#64748b" radius={[3, 3, 0, 0]} />
+              <Bar dataKey="Actual" fill="#d9b46e" radius={[3, 3, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+/* ======================================================================
+   WHAT-IF TOOL
+   ====================================================================== */
+function WhatIfTool({ scenarioTable, scenarios, selectedScenarioId, setSelectedScenarioId, addScenario, duplicateScenario, deleteScenario, renameScenario, editScenarioValue, whatIfMetric, setWhatIfMetric }) {
+  const selected = scenarios.find((s) => s.id === selectedScenarioId);
+  const chartData = scenarioTable.map((s) => ({ name: s.name, value: s.outputs[whatIfMetric] }));
+  const compareMetrics = OUTPUT_DEFS.filter((o) => ['revenue', 'totalCost', 'grossProfit', 'netProfit', 'margin', 'roi'].includes(o.key));
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="fas-serif text-3xl text-slate-100 font-semibold">What-If Analysis</h1>
+        <p className="text-slate-400 text-sm mt-1">Build scenarios and compare their outcomes side by side. Base Case always mirrors your live Assumptions.</p>
+      </div>
+
+      <Panel>
+        <PanelHeader title="Scenarios" icon={RefreshCw} right={<Btn icon={Plus} onClick={addScenario}>New Scenario</Btn>} />
+        <div className="p-5 flex flex-wrap gap-2">
+          {scenarioTable.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => !s.locked && setSelectedScenarioId(s.id)}
+              className={`px-3 py-1.5 rounded-md text-sm border flex items-center gap-2 ${selectedScenarioId === s.id ? 'border-amber-500 bg-amber-500/10 text-amber-300' : 'border-slate-700 text-slate-400 hover:text-slate-200'} ${s.locked ? 'opacity-70' : ''}`}
+            >
+              {s.name} {s.locked && <span className="text-[10px] uppercase text-slate-500">live</span>}
+            </button>
+          ))}
+        </div>
+      </Panel>
+
+      {selected && (
+        <Panel>
+          <PanelHeader
+            title={`Edit: ${selected.name}`}
+            icon={Pencil}
+            right={
+              <div className="flex gap-2">
+                <Btn variant="ghost" icon={Copy} onClick={() => duplicateScenario(selected.id)}>Duplicate</Btn>
+                <Btn variant="danger" icon={Trash2} onClick={() => deleteScenario(selected.id)}>Delete</Btn>
+              </div>
+            }
+          />
+          <div className="p-5 space-y-4">
+            <label className="block max-w-xs">
+              <span className="fas-sans text-xs uppercase tracking-wide text-slate-400">Scenario Name</span>
+              <input className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-slate-100 text-sm focus:outline-none focus:border-amber-500"
+                value={selected.name} onChange={(e) => renameScenario(selected.id, e.target.value)} />
+            </label>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {ASSUMPTION_DEFS.filter((d) => !['periods', 'initialInvestment'].includes(d.key)).map((d) => (
+                <NumField key={d.key} label={d.label} unit={d.unit} value={selected.values[d.key]} onChange={(v) => editScenarioValue(selected.id, d.key, v)} />
+              ))}
+            </div>
+          </div>
+        </Panel>
+      )}
+
+      <Panel>
+        <PanelHeader title="Scenario Comparison" icon={GitCompare} />
+        <div className="p-5 overflow-x-auto fas-scroll">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-slate-500 text-left border-b border-slate-800 fas-sans text-xs uppercase">
+                <th className="py-2 pr-4">Metric</th>
+                {scenarioTable.map((s) => <th key={s.id} className="py-2 pr-4">{s.name}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {compareMetrics.map((m) => (
+                <tr key={m.key} className="border-b border-slate-900 fas-mono">
+                  <td className="py-2 pr-4 text-slate-300 fas-sans">{m.label}</td>
+                  {scenarioTable.map((s) => <td key={s.id} className="py-2 pr-4 text-slate-100">{fmtUnit(s.outputs[m.key], m.unit)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelHeader title="Chart" icon={TrendingUp} right={<div className="w-56"><Select value={whatIfMetric} onChange={setWhatIfMetric} options={compareMetrics.map((m) => ({ value: m.key, label: m.label }))} /></div>} />
+        <div className="p-4 h-64">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <XAxis dataKey="name" stroke="#64748b" fontSize={11} />
+              <YAxis stroke="#64748b" fontSize={12} tickFormatter={(v) => fmt(v)} />
+              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', fontSize: 12 }} formatter={(v) => fmtUnit(v, outputUnit(whatIfMetric))} />
+              <Bar dataKey="value" fill="#d9b46e" radius={[3, 3, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+/* ======================================================================
+   GOAL SEEK TOOL
+   ====================================================================== */
+function GoalSeekTool({ gsTarget, setGsTarget, gsTargetValue, setGsTargetValue, gsVariable, setGsVariable, gsMin, setGsMin, gsMax, setGsMax, gsTolerance, setGsTolerance, solve, result, outputs, assumptions }) {
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="fas-serif text-3xl text-slate-100 font-semibold">Goal Seek</h1>
+        <p className="text-slate-400 text-sm mt-1">Solve for the input value needed to hit a target output, using bisection search on the calculation engine.</p>
+      </div>
+
+      <Panel>
+        <PanelHeader title="Configure" icon={Target} />
+        <div className="p-5 space-y-4">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <Select label="Target Output" value={gsTarget} onChange={setGsTarget} options={OUTPUT_DEFS.map((o) => ({ value: o.key, label: o.label }))} />
+            <NumField label="Desired Target Value" unit={outputUnit(gsTarget)} value={gsTargetValue} onChange={setGsTargetValue} />
+            <Select label="Variable to Change" value={gsVariable} onChange={setGsVariable} options={VARIABLE_DEFS.map((v) => ({ value: v.key, label: v.label }))} />
+          </div>
+          <div className="grid sm:grid-cols-3 gap-4">
+            <NumField label="Minimum Allowed Value" value={gsMin} onChange={setGsMin} />
+            <NumField label="Maximum Allowed Value" value={gsMax} onChange={setGsMax} />
+            <NumField label="Tolerance" value={gsTolerance} onChange={setGsTolerance} step={0.1} />
+          </div>
+          <div className="text-sm text-slate-500 flex items-center gap-1.5"><Info className="w-4 h-4" /> Current: {varLabel(gsVariable)} = {fmt(assumptions[gsVariable], 2)}, {outputLabel(gsTarget)} = {fmtUnit(outputs[gsTarget], outputUnit(gsTarget))}</div>
+          <Btn icon={Target} onClick={solve}>Run Goal Seek</Btn>
+        </div>
+      </Panel>
+
+      {result && (
+        <Panel>
+          <PanelHeader title="Result" icon={result.success ? CheckCircle2 : AlertTriangle} />
+          <div className="p-5">
+            {result.success ? (
+              <div className="grid sm:grid-cols-3 gap-4">
+                <KpiCard label={`Required ${varLabel(gsVariable)}`} value={fmt(result.value, 2)} tone="good" total />
+                <KpiCard label="Achieved Output" value={fmtUnit(result.achieved, outputUnit(gsTarget))} />
+                <KpiCard label="Iterations" value={result.iterations} sub="bisection search" />
+              </div>
+            ) : (
+              <p className="text-rose-400 text-sm flex items-start gap-2"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> {result.message}</p>
+            )}
+          </div>
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+/* ======================================================================
+   MOUNT
+   ====================================================================== */
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App />);
+</script>
+
+<!--
+  The app source above is kept in a text/plain block (not executed by the
+  browser directly) so we can explicitly control how Babel compiles the
+  JSX — forcing the "classic" runtime (React.createElement calls) rather
+  than the "automatic" runtime, which requires ES-module imports that a
+  plain script tag cannot resolve. This guarantees the page runs the same
+  way on every static host, including Netlify.
+-->
+<script>
+(function () {
+  var source = document.getElementById('app-source').textContent;
+  var compiled = Babel.transform(source, {
+    presets: [['react', { runtime: 'classic' }]],
+    filename: 'app.jsx',
+  }).code;
+  try {
+    new Function(compiled)();
+  } catch (err) {
+    document.getElementById('root').innerHTML =
+      '<pre style="color:#f87171;background:#0f172a;padding:24px;white-space:pre-wrap;font-family:monospace;">' +
+      'Failed to start Financial Analysis Studio:\n' + (err && err.stack ? err.stack : err) +
+      '</pre>';
+    console.error(err);
+  }
+})();
+</script>
+</body>
+</html>
